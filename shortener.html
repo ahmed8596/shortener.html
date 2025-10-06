@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="ar">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>مختصر روابط — Simple Shortener</title>
+<style>
+  body{font-family:system-ui,-apple-system,Segoe UI,Roboto,"Noto Sans Arabic","Helvetica Neue",Arial;direction:rtl;padding:18px;background:#f6f7fb;color:#111}
+  .card{max-width:800px;margin:18px auto;padding:18px;background:#fff;border-radius:10px;box-shadow:0 6px 20px rgba(22,27,40,0.06)}
+  h1{margin:0 0 12px;font-size:20px}
+  label{display:block;margin:10px 0 6px;font-weight:600}
+  input[type=text],select{width:100%;padding:10px;border:1px solid #ddd;border-radius:6px}
+  .row{display:flex;gap:8px}
+  button{padding:10px 12px;border-radius:8px;border:0;background:#0b5cff;color:#fff;cursor:pointer}
+  button.secondary{background:#6b7280}
+  .result{margin-top:12px;padding:12px;border-radius:8px;background:#f1f5f9;word-break:break-all}
+  .history{margin-top:12px}
+  .item{padding:8px;border-bottom:1px dashed #eee;display:flex;justify-content:space-between;gap:8px;align-items:center}
+  small{color:#555}
+</style>
+</head>
+<body>
+  <div class="card">
+    <h1>مختصر روابط — سريع وبسيط</h1>
+    <div id="notice" style="color:#b94a48;font-weight:700"></div>
+
+    <label>أدخل الرابط الطويل</label>
+    <input id="longUrl" type="text" placeholder="https://example.com/very/long/url..." />
+
+    <label>الخدمة</label>
+    <select id="service">
+      <option value="isgd">is.gd (سريع، مباشر)</option>
+      <option value="tinyurl">tinyurl.com</option>
+      <option value="local">اختصار محلي (localStorage)</option>
+    </select>
+
+    <label>اسم مُخصَّر مخصص (اختياري — للخدمة المحلية فقط)</label>
+    <input id="custom" type="text" placeholder="مثال: promo2025  (لن يعمل إلا مع 'اختصار محلي')" />
+
+    <div style="margin-top:10px" class="row">
+      <button id="shortenBtn">اختصر الآن</button>
+      <button id="clearBtn" class="secondary">مسح الحقول</button>
+    </div>
+
+    <div id="output" class="result" style="display:none"></div>
+
+    <div class="history">
+      <h3 style="margin-top:12px">السجل المحلي</h3>
+      <div id="list"></div>
+      <small>ملاحظة: السجل المحلي يعمل فقط على هذا المتصفح/جهاز المستخدم طالما ملف الـ HTML مستضاف على نفس المسار.</small>
+    </div>
+  </div>
+
+<script>
+/* === سلوك التوجيه عند تحميل الصفحة مع ?r=code === */
+(function handleRedirect(){
+  const params = new URLSearchParams(location.search);
+  const code = params.get('r');
+  if(!code) return;
+  try {
+    const raw = localStorage.getItem('short_local_map');
+    if(!raw) return;
+    const map = JSON.parse(raw);
+    if(map[code]){
+      // redirect to original
+      location.href = map[code].original;
+    } else {
+      // show not found message
+      document.body.innerHTML = '<div style="padding:30px;font-family:system-ui;color:#111">رمز الاختصار غير موجود محلياً أو انتهت صلاحيته.</div>';
+    }
+  } catch(e){
+    console.error(e);
+  }
+})();
+
+/* === عناصر الصفحة === */
+const longUrlInput = document.getElementById('longUrl');
+const serviceSel = document.getElementById('service');
+const customInput = document.getElementById('custom');
+const shortenBtn = document.getElementById('shortenBtn');
+const clearBtn = document.getElementById('clearBtn');
+const output = document.getElementById('output');
+const listDiv = document.getElementById('list');
+const notice = document.getElementById('notice');
+
+function showOutput(text, isLink){
+  output.style.display = 'block';
+  if(isLink){
+    output.innerHTML = `<a href="${text}" target="_blank" rel="noopener">${text}</a>
+      <div style="margin-top:8px"><button id="copyBtn">نسخ</button></div>`;
+    document.getElementById('copyBtn').onclick = ()=> navigator.clipboard.writeText(text);
+  } else {
+    output.textContent = text;
+  }
+}
+
+/* === history (localStorage) === */
+function getLocalMap(){ try { return JSON.parse(localStorage.getItem('short_local_map')||'{}'); } catch(e){ return {}; } }
+function saveLocalMap(m){ localStorage.setItem('short_local_map', JSON.stringify(m)); }
+function refreshList(){
+  const map = getLocalMap();
+  listDiv.innerHTML = '';
+  const base = window.location.origin + window.location.pathname;
+  const keys = Object.keys(map).sort((a,b)=> (map[b].ts||0)-(map[a].ts||0));
+  if(keys.length===0){ listDiv.innerHTML = '<div style="color:#666">لا توجد اختصارات محلية بعد.</div>'; return; }
+  keys.forEach(k=>{
+    const it = map[k];
+    const row = document.createElement('div'); row.className='item';
+    const left = document.createElement('div');
+    left.innerHTML = `<div><strong>${k}</strong> → <a href="${it.original}" target="_blank" rel="noopener">${it.original}</a></div>
+      <small>المنشأ: ${new Date(it.ts).toLocaleString('ar-EG')}</small>`;
+    const right = document.createElement('div');
+    const shortUrl = `${base}?r=${encodeURIComponent(k)}`;
+    right.innerHTML = `<div style="text-align:left">
+      <button onclick="(function(){navigator.clipboard.writeText('${shortUrl}')})()">نسخ</button>
+      <button onclick="(function(){if(confirm('حذف؟')){ const m=getLocalMap(); delete m['${k}']; saveLocalMap(m); refreshList(); }})()">حذف</button>
+      </div>`;
+    row.appendChild(left); row.appendChild(right);
+    listDiv.appendChild(row);
+  });
+}
+
+/* === اختصار عبر APIs خارجية أو محلي === */
+async function shortenWithIsGd(url){
+  const endpoint = 'https://is.gd/create.php?format=json&url=' + encodeURIComponent(url);
+  const res = await fetch(endpoint);
+  if(!res.ok) throw new Error('is.gd failed');
+  const data = await res.json();
+  if(data.errorcode) throw new Error(data.errormessage || 'is.gd error');
+  return data.shorturl;
+}
+async function shortenWithTinyURL(url){
+  const endpoint = 'https://tinyurl.com/api-create.php?url=' + encodeURIComponent(url);
+  const res = await fetch(endpoint);
+  if(!res.ok) throw new Error('tinyurl failed');
+  const text = await res.text();
+  if(text.indexOf('Error')!==-1) throw new Error('tinyurl error');
+  return text.trim();
+}
+
+shortenBtn.addEventListener('click', async ()=>{
+  output.style.display='none';
+  notice.textContent = '';
+  const longUrl = (longUrlInput.value||'').trim();
+  if(!longUrl){ notice.textContent = 'أدخل رابط صالح.'; return; }
+
+  // basic validation
+  let test = longUrl;
+  if(!/^https?:\/\//i.test(test)) test = 'https://' + test;
+
+  const svc = serviceSel.value;
+  try {
+    if(svc === 'isgd'){
+      showOutput('جاري الاتصال بخدمة is.gd ...');
+      const short = await shortenWithIsGd(test);
+      showOutput(short, true);
+    } else if(svc === 'tinyurl'){
+      showOutput('جاري الاتصال بـ tinyurl ...');
+      const short = await shortenWithTinyURL(test);
+      showOutput(short, true);
+    } else if(svc === 'local'){
+      const map = getLocalMap();
+      const custom = (customInput.value||'').trim();
+      let code = custom || Math.random().toString(36).slice(2,9);
+      // avoid collision
+      while(map[code]) code = Math.random().toString(36).slice(2,9);
+      map[code] = { original: test, ts: Date.now() };
+      saveLocalMap(map);
+      refreshList();
+      const shortUrl = window.location.origin + window.location.pathname + '?r=' + encodeURIComponent(code);
+      showOutput(shortUrl, true);
+    }
+  } catch(err){
+    console.error(err);
+    showOutput('فشل: ' + (err.message || 'خطأ غير متوقع. حاول لاحقاً.'), false);
+  }
+});
+
+clearBtn.addEventListener('click', ()=>{
+  longUrlInput.value=''; customInput.value=''; output.style.display='none'; notice.textContent='';
+});
+
+/* initial */
+refreshList();
+</script>
+</body>
+</html>
